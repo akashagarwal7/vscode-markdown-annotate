@@ -6,7 +6,7 @@ Highlight a Markdown preview in several colours, attach notes, and — if you wa
 
 This README has a few real highlights written into it: open it with **Open Annotatable Preview** to see them, with their notes, in the preview and on its scrollbar.
 
-On iPhone and iPad, [Markdown Annotate for iOS](https://apps.apple.com/app/id6824798724) reads and writes the same highlights, so files shared through a synced folder or git keep them on both.
+On iPhone and iPad, [Markdown Annotate for iOS](https://markdownannotate.a7builds.xyz/) reads and writes the same highlights, so files shared through a synced folder or git keep them on both. Buying it is also the way to support this extension's development (see [Support](#support)).
 
 ## Features
 
@@ -129,6 +129,10 @@ Stored highlights are saved as the highlighted text plus a little context on eit
 - The annotatable preview is its own renderer (markdown-it with HTML enabled), not VS Code's built-in preview, so extensions that change the built-in preview (Mermaid, KaTeX, …) don't apply to it.
 - Switching `markdownAnnotate.storage` doesn't migrate stored highlights between workspace storage and sidecars.
 - Text inside raw HTML blocks can be highlighted in the preview, but it is never written into the file and the sidebar lists it as not found.
+
+## Support
+
+The extension is free. If it's useful to you, the way to support its development is [Markdown Annotate for iPhone and iPad](https://markdownannotate.a7builds.xyz/) ([App Store](https://apps.apple.com/app/id6824798724)): it brings the same highlights and notes to your phone and tablet, and reads and writes the same files.
 
 ## Development
 

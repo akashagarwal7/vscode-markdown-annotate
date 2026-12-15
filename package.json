@@ -10,6 +10,9 @@
   "license": "MIT",
   "publisher": "akashagarwal",
   "icon": "media/icon.png",
+  "sponsor": {
+    "url": "https://markdownannotate.a7builds.xyz/"
+  },
   "repository": {
     "type": "git",
     "url": "git+ssh://git@github.com/akashagarwal7/vscode-markdown-annotate.git"
