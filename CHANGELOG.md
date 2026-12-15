@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2
+
+- The Marketplace page has a **Sponsor** link, and the README a **Support** section, pointing to [Markdown Annotate for iPhone and iPad](https://markdownannotate.a7builds.xyz/): buying it supports this extension and brings the same highlights to mobile.
+
 ## 0.11.1
 
 - Heading numbers read `1. `, `2.1. ` and so on, with a space after the dot, in the preview, the table of contents, link completions and link previews.

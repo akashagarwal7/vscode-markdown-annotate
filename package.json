@@ -2,7 +2,7 @@
   "name": "vscode-markdown-annotate",
   "displayName": "Markdown Annotate",
   "description": "Highlight Markdown previews in multiple colours, add notes, and optionally write the highlights into the Markdown file as <mark> tags.",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "author": {
     "name": "Akash Agarwal",
     "email": "agarwal.akash333@gmail.com"
