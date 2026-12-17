@@ -1291,7 +1291,10 @@ function positionPopover(anchor: HTMLElement): void {
   if (card) {
     // Over the card, as wide as it: where it is going, not where its transition has got to.
     popover.style.width = margin.style.width;
-    popover.style.top = card.style.top;
+    // Kept on screen, below the header.
+    const bottom = window.scrollY + window.innerHeight - popover.offsetHeight - 8;
+    const top = Math.max(window.scrollY + header.getBoundingClientRect().bottom + 4, Math.min(parseFloat(card.style.top), bottom));
+    popover.style.top = `${top}px`;
     popover.style.left = margin.style.left;
     return;
   }
