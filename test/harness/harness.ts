@@ -44,6 +44,7 @@ const answer = 42;
   writeToFile: false,
   theme: 'auto' as 'auto' | 'light' | 'dark',
   numberHeadings: false,
+  marginNotes: true,
   /** Stands in for the file at HEAD; the diff view compares against it. */
   base: '',
   diff: false,
@@ -64,6 +65,7 @@ function send() {
       scrollSync: true,
       theme: harness.theme,
       numberHeadings: harness.numberHeadings,
+      marginNotes: harness.marginNotes,
       diff: harness.diff ? { base: 'HEAD', view: blockDiff(md, harness.base, harness.source) } : undefined,
     },
     '*',
@@ -205,7 +207,7 @@ if (location.search.includes('demo')) {
   harness.numberHeadings = true;
   harness.source = `# Reading notes
 
-Markdown Annotate lets you <mark data-hl="yellow" data-hl-id="demo01">highlight passages in the preview</mark>
+Markdown Annotate lets you <mark data-hl="yellow" data-hl-id="demo01" title="Select text, then pick a colour or press 1–9">highlight passages in the preview</mark>
 using several colours, and attach a note to any highlight.
 
 - Highlights are **stored separately** by default, so the file stays untouched.

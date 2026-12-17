@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When the preview is wide enough (820 px or more), notes show in a margin beside the text, each level with its highlight, like comments in a word processor. Click a note, or its highlight, to edit it, recolour or delete the highlight in the popover that opens over the note. Turn it off with the `markdownAnnotate.marginNotes` setting.
+
 ## 0.11.2
 
 - The Marketplace page has a **Sponsor** link, and the README a **Support** section, pointing to [Markdown Annotate for iPhone and iPad](https://markdownannotate.a7builds.xyz/): buying it supports this extension and brings the same highlights to mobile.

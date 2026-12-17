@@ -20,12 +20,14 @@ The picker also has a link box, to make the selected text a link in the Markdown
 
 ### Recolour, annotate, delete
 
+When the preview is 820 px wide or more, notes show in a margin to the right of the text, each level with its highlight, as comments do in a word processor. Notes close together stack downwards. Hovering a note outlines its highlight. Click a note, or its highlight, and the popover opens over the note, where you can edit it, recolour or delete the highlight. Turn it off with `markdownAnnotate.marginNotes`.
+
 Every highlight is also marked on the preview's scrollbar in its colour, so you can see where they are in a long document. Highlights with a note get an outlined mark.
 
 Click a highlight to open its popover:
 
 - pick another colour
-- add a note (shown on hover, in the sidebar and in exports; `Cmd/Ctrl+Enter` saves)
+- add a note (shown on hover, in the sidebar and in exports, and beside the text when the preview is wide; `Cmd/Ctrl+Enter` saves)
 - **Show in source** jumps to the line in the editor
 - **Delete**
 
@@ -101,6 +103,7 @@ When a selection crosses Markdown syntax (say it starts inside `**bold**` and en
 | `markdownAnnotate.writeToFile` | `false` | Write new highlights into the Markdown source as `<mark>` tags |
 | `markdownAnnotate.previewTheme` | `auto` | Preview colour theme: `auto` (follow VS Code), `light` or `dark` |
 | `markdownAnnotate.numberHeadings` | `false` | Number the headings in the preview, its table of contents and link previews. Also the numbered-list button in the preview header |
+| `markdownAnnotate.marginNotes` | `true` | When the preview is 820 px wide or more, show notes in a margin beside the text, level with their highlights. Click one to edit it |
 | `markdownAnnotate.storage` | `workspace` | Where stored highlights are kept: `workspace` (VS Code's private storage) or `sidecar` (`<file>.md.annotations.json` next to the file, which you can commit) |
 | `markdownAnnotate.colors` | yellow, green, blue, pink, orange, purple | The palette, as `{ "name", "color" }` items. `name` is saved with each highlight |
 | `markdownAnnotate.fileMarks.inlineStyle` | `true` | Add `style="background-color:…"` to written `<mark>` tags so other renderers show the colour |

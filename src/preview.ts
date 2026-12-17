@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import { blockDiff } from './core/diff';
 import { headingLine, renderMarkdown } from './core/markdown';
-import { numberHeadings, palette, previewTheme, scrollSync, setNumberHeadings, setPreviewTheme, setWriteToFile, writeToFile } from './config';
+import { marginNotes, numberHeadings, palette, previewTheme, scrollSync, setNumberHeadings, setPreviewTheme, setWriteToFile, writeToFile } from './config';
 import { BaseResult, GitBase } from './git';
 import type { HighlightService } from './highlights';
 import { EditHistory } from './history';
@@ -338,6 +338,7 @@ export class Preview {
       scrollSync: this.sync,
       theme: previewTheme(),
       numberHeadings: numberHeadings(),
+      marginNotes: marginNotes(),
       diff,
     });
   }

@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import { findQuote, quoteFromRange, strip, TextQuote } from '../../src/core/anchor';
 import { blockDiff, diffLines } from '../../src/core/diff';
 import { wordDiff } from '../../src/core/words';
+import { layoutCards, marginWidth } from '../../src/core/margin';
 import { blankFrontMatter, buildTextMap, createMarkdown, headingLine, renderMarkdown } from '../../src/core/markdown';
 import {
   applyEdits,
@@ -393,5 +394,50 @@ suite('diff', () => {
     assert.strictEqual(headingLine(md, text, 'next-steps'), 4);
     assert.strictEqual(headingLine(md, text, 'next-steps-1'), 6);
     assert.strictEqual(headingLine(md, text, 'missing'), undefined);
+  });
+
+  test('margin shows from 820 px, between 200 and 300 px wide', () => {
+    assert.strictEqual(marginWidth(819), undefined);
+    assert.strictEqual(marginWidth(820), 230);
+    assert.strictEqual(marginWidth(2000), 300);
+  });
+
+  test('margin cards keep their anchors when they fit', () => {
+    const tops = layoutCards([
+      { id: 'a', anchor: 0, height: 40 },
+      { id: 'b', anchor: 100, height: 40 },
+    ]);
+    assert.deepStrictEqual([...tops], [['a', 0], ['b', 100]]);
+  });
+
+  test('margin cards that would overlap stack downwards, in anchor order', () => {
+    const tops = layoutCards(
+      [
+        { id: 'b', anchor: 20, height: 40 },
+        { id: 'a', anchor: 0, height: 50 },
+        { id: 'c', anchor: 20, height: 10 },
+      ],
+      { gap: 8 },
+    );
+    assert.deepStrictEqual([...tops], [['a', 0], ['b', 58], ['c', 106]]);
+  });
+
+  test('the active margin card sits at its anchor and pulls earlier cards up', () => {
+    const items = [
+      { id: 'a', anchor: 100, height: 40 },
+      { id: 'b', anchor: 110, height: 40 },
+      { id: 'c', anchor: 120, height: 40 },
+    ];
+    const tops = layoutCards(items, { gap: 8, activeId: 'b' });
+    assert.deepStrictEqual([...tops], [['a', 62], ['b', 110], ['c', 158]]);
+  });
+
+  test('margin cards stay below the top, moving the active card if needed', () => {
+    const items = [
+      { id: 'a', anchor: 10, height: 40 },
+      { id: 'b', anchor: 20, height: 40 },
+    ];
+    assert.deepStrictEqual([...layoutCards(items, { gap: 8, activeId: 'b', minTop: 0 })], [['a', 0], ['b', 48]]);
+    assert.deepStrictEqual([...layoutCards(items, { gap: 8, minTop: 30 })], [['a', 30], ['b', 78]]);
   });
 });

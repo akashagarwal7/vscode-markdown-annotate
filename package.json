@@ -274,6 +274,11 @@
           "default": false,
           "markdownDescription": "Number the headings in the annotatable preview and its table of contents (1., 1.1., 1.2.1., …). A lone top heading, the document's title, is left unnumbered. Also switchable from the preview header."
         },
+        "markdownAnnotate.marginNotes": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show notes in a margin beside the annotatable preview when it is wide enough (820 px or more). Off: a note shows when you click its highlight."
+        },
         "markdownAnnotate.storage": {
           "type": "string",
           "enum": [

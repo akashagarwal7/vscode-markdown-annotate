@@ -62,6 +62,11 @@ export async function setNumberHeadings(value: boolean): Promise<void> {
   await config().update('numberHeadings', value || undefined, vscode.ConfigurationTarget.Global);
 }
 
+/** Notes beside the preview when it is wide enough. */
+export function marginNotes(): boolean {
+  return config().get<boolean>('marginNotes', true);
+}
+
 export function inlineStyles(): boolean {
   return config().get<boolean>('fileMarks.inlineStyle', true);
 }

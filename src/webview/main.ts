@@ -3,6 +3,7 @@
  * text selections into highlight requests for the extension.
  */
 import { findQuote, quoteFromRange, strip, TextQuote } from '../core/anchor';
+import { layoutCards, MARGIN_GAP, marginWidth } from '../core/margin';
 import { Range, wordDiff } from '../core/words';
 // VS Code's `list-ordered` codicon (CC BY 4.0, see ThirdPartyNotices.txt).
 import listOrderedSvg from './icons/list-ordered.svg';
@@ -266,6 +267,8 @@ document.body.appendChild(popover);
 let popoverId: string | undefined;
 /** The file of the popover's highlight, when it is in a link preview. */
 let popoverUri: string | undefined;
+/** The popover covers the highlight's card in the margin, not the text. */
+let popoverAtCard = false;
 
 function swatch(color: PaletteColor, index: number, pressed: boolean, onPick: () => void): HTMLButtonElement {
   const button = el('button', 'ma-swatch');
@@ -745,6 +748,178 @@ window.addEventListener('resize', scheduleRuler);
 // Images and fonts loading change block positions.
 new ResizeObserver(scheduleRuler).observe(content);
 
+// ─── Margin notes ───────────────────────────────────────────────────────────
+
+// With room beside the document, notes show as cards level with their
+// highlights, like comments in a word processor.
+const margin = el('aside', 'ma-margin');
+margin.setAttribute('aria-label', 'Notes');
+margin.hidden = true;
+document.body.appendChild(margin);
+const cards = new Map<string, HTMLElement>();
+/** The card that sits level with its highlight (the others make room): the one clicked, or whose highlight was. */
+let activeCard: string | undefined;
+let marginFrame = 0;
+
+interface MarginNote {
+  id: string;
+  spans: HTMLElement[];
+  note: string;
+  color: string;
+  quote: string;
+}
+
+/** Highlights of the document (not of a link preview) that have a note, in document order. */
+function marginNotes(): MarginNote[] {
+  const byId = new Map<string, MarginNote>();
+  for (const span of content.querySelectorAll<HTMLElement>('.ma-hl')) {
+    const id = span.dataset.id;
+    if (!id) {
+      continue;
+    }
+    const entry = byId.get(id);
+    if (entry) {
+      entry.spans.push(span);
+      entry.note ||= span.title;
+      entry.quote += span.textContent ?? '';
+    } else {
+      byId.set(id, { id, spans: [span], note: span.title, color: span.dataset.color ?? '', quote: span.textContent ?? '' });
+    }
+  }
+  return [...byId.values()].filter((n) => n.note);
+}
+
+function scheduleMargin(): void {
+  cancelAnimationFrame(marginFrame);
+  marginFrame = requestAnimationFrame(updateMargin);
+}
+
+/** Whether `id` has a card in the margin now. */
+function inMargin(id: string): boolean {
+  return !margin.hidden && cards.has(id);
+}
+
+function makeCard(id: string): HTMLElement {
+  const card = el('div', 'ma-card');
+  card.dataset.id = id;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.append(el('div', 'ma-card-quote'), el('div', 'ma-card-note'));
+  card.addEventListener('click', () => openCard(id, true));
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openCard(id, true);
+    }
+  });
+  card.addEventListener('pointerenter', () => hoverSpans(id, true));
+  card.addEventListener('pointerleave', () => hoverSpans(id, false));
+  return card;
+}
+
+function hoverSpans(id: string, on: boolean): void {
+  for (const span of content.querySelectorAll<HTMLElement>(`.ma-hl[data-id="${CSS.escape(id)}"]`)) {
+    span.classList.toggle('ma-hl-hover', on);
+  }
+}
+
+function updateMargin(): void {
+  cancelAnimationFrame(marginFrame);
+  const notes = current?.marginNotes ? marginNotes() : [];
+  const width = notes.length ? marginWidth(document.documentElement.clientWidth) : undefined;
+  if (!width) {
+    margin.hidden = true;
+    delete document.body.dataset.margin;
+    cards.forEach((card) => card.remove());
+    cards.clear();
+    activeCard = undefined;
+    followCard();
+    return;
+  }
+  // Narrow the text column first, then measure where its highlights moved to.
+  document.body.dataset.margin = '';
+  document.body.style.setProperty('--ma-margin-w', `${width}px`);
+  margin.hidden = false;
+  const seen = new Set<string>();
+  for (const n of notes) {
+    let card = cards.get(n.id);
+    if (!card) {
+      card = makeCard(n.id);
+      cards.set(n.id, card);
+      margin.appendChild(card);
+    }
+    const quote = n.quote.replace(/\s+/g, ' ').trim();
+    card.dataset.color = n.color;
+    card.firstElementChild!.textContent = quote;
+    card.lastElementChild!.textContent = n.note;
+    card.setAttribute('aria-label', `Note on “${quote}”: ${n.note}`);
+    seen.add(n.id);
+  }
+  for (const [id, card] of cards) {
+    if (!seen.has(id)) {
+      card.remove();
+      cards.delete(id);
+    }
+  }
+  if (activeCard && !seen.has(activeCard)) {
+    activeCard = undefined;
+  }
+  margin.style.left = `${content.getBoundingClientRect().right + MARGIN_GAP + window.scrollX}px`;
+  margin.style.width = `${width}px`;
+  const items = notes.map((n) => ({
+    id: n.id,
+    anchor: n.spans[0].getBoundingClientRect().top + window.scrollY,
+    height: cards.get(n.id)!.offsetHeight,
+  }));
+  const tops = layoutCards(items, { activeId: activeCard, minTop: header.offsetTop + header.offsetHeight + 8 });
+  for (const [id, top] of tops) {
+    const card = cards.get(id)!;
+    card.style.top = `${top}px`;
+    card.classList.toggle('ma-active', id === activeCard);
+  }
+  followCard();
+}
+
+/** Keep a popover opened from the margin over its card, or by its highlight once the margin is gone. */
+function followCard(): void {
+  if (popoverAtCard && !popover.hidden && popoverId) {
+    const anchor = firstHighlight(popoverId, popoverUri);
+    if (anchor) {
+      positionPopover(anchor);
+    }
+  }
+}
+
+/** Make a card active and open its highlight's popover over it. */
+function openCard(id: string, focusNote: boolean): void {
+  const span = firstHighlight(id);
+  if (!span) {
+    return;
+  }
+  activeCard = id;
+  updateMargin();
+  flash(id);
+  showPopover(id, span, focusNote, true);
+}
+
+content.addEventListener('pointerover', (e) => {
+  const id = (e.target as Element).closest<HTMLElement>('.ma-hl')?.dataset.id;
+  if (id) {
+    cards.get(id)?.classList.add('ma-hover');
+  }
+});
+content.addEventListener('pointerout', (e) => {
+  const id = (e.target as Element).closest<HTMLElement>('.ma-hl')?.dataset.id;
+  const to = e.relatedTarget instanceof Element ? e.relatedTarget.closest<HTMLElement>('.ma-hl') : null;
+  if (id && to?.dataset.id !== id) {
+    cards.get(id)?.classList.remove('ma-hover');
+  }
+});
+
+window.addEventListener('resize', scheduleMargin);
+// Images loading, edits and heading numbers move the highlights.
+new ResizeObserver(scheduleMargin).observe(content);
+
 /** Counts renders, so a saved offset is known to still be valid. */
 let renders = 0;
 
@@ -762,6 +937,7 @@ function render(message: RenderMessage): void {
   applyDiff(message.diff);
   applyNumbering(message.numberHeadings);
   scheduleRuler();
+  updateMargin();
   updateHeader();
   if (tocOpen) {
     // Keep it open with the edited headings, without taking the focus.
@@ -798,7 +974,7 @@ function refreshPopover(): void {
     // Don't rebuild while the note is being typed.
     positionPopover(anchor);
   } else if (anchor) {
-    showPopover(popoverId, anchor, false);
+    showPopover(popoverId, anchor, false, popoverAtCard);
   } else {
     hidePopover();
   }
@@ -1043,7 +1219,7 @@ linkForm.addEventListener('submit', (e) => {
 
 // ─── Popover for an existing highlight ──────────────────────────────────────
 
-function showPopover(id: string, anchor: HTMLElement, focusNote: boolean): void {
+function showPopover(id: string, anchor: HTMLElement, focusNote: boolean, atCard = false): void {
   if (!current) {
     return;
   }
@@ -1054,6 +1230,7 @@ function showPopover(id: string, anchor: HTMLElement, focusNote: boolean): void 
   const uri = peekBody.contains(anchor) ? peekUri : undefined;
   popoverId = id;
   popoverUri = uri;
+  popoverAtCard = atCard && !uri;
 
   const swatches = el('div', 'ma-swatches');
   swatches.append(
@@ -1109,6 +1286,16 @@ function showPopover(id: string, anchor: HTMLElement, focusNote: boolean): void 
 }
 
 function positionPopover(anchor: HTMLElement): void {
+  const card = popoverAtCard && popoverId && !margin.hidden ? cards.get(popoverId) : undefined;
+  popover.classList.toggle('ma-at-card', !!card);
+  if (card) {
+    // Over the card, as wide as it: where it is going, not where its transition has got to.
+    popover.style.width = margin.style.width;
+    popover.style.top = card.style.top;
+    popover.style.left = margin.style.left;
+    return;
+  }
+  popover.style.width = '';
   const rect = anchor.getBoundingClientRect();
   const left = clamp(rect.left, 8, window.innerWidth - popover.offsetWidth - 8);
   let top = rect.bottom + 6;
@@ -1127,6 +1314,12 @@ function hidePopover(): void {
   popover.hidden = true;
   popoverId = undefined;
   popoverUri = undefined;
+  popoverAtCard = false;
+  popover.classList.remove('ma-at-card');
+  if (activeCard) {
+    activeCard = undefined;
+    scheduleMargin();
+  }
 }
 
 // ─── Link preview ───────────────────────────────────────────────────────────
@@ -1452,7 +1645,11 @@ content.addEventListener('click', (e) => {
   }
   const hl = target.closest<HTMLElement>('.ma-hl');
   if (hl && document.getSelection()?.isCollapsed !== false && hl.dataset.id) {
-    showPopover(hl.dataset.id, hl, false);
+    if (inMargin(hl.dataset.id)) {
+      openCard(hl.dataset.id, false);
+    } else {
+      showPopover(hl.dataset.id, hl, false);
+    }
   }
 });
 
@@ -1755,7 +1952,15 @@ function focusHighlight(id: string): void {
     return;
   }
   jump(() => spans[0].scrollIntoView({ block: 'center' }));
-  for (const s of spans) {
+  flash(id);
+  if (inMargin(id)) {
+    activeCard = id;
+    updateMargin();
+  }
+}
+
+function flash(id: string): void {
+  for (const s of content.querySelectorAll<HTMLElement>(`.ma-hl[data-id="${CSS.escape(id)}"]`)) {
     s.classList.remove('ma-flash');
     void s.offsetWidth;
     s.classList.add('ma-flash');

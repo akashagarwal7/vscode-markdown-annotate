@@ -43,6 +43,8 @@ export interface RenderMessage {
   scrollSync: boolean;
   theme: PreviewTheme;
   numberHeadings: boolean;
+  /** Show notes in a margin beside the document when there is room. */
+  marginNotes: boolean;
   /** Present while the diff view is on: the diff, or why there is none. */
   diff?: { view: DiffView; base: string } | { unavailable: string };
 }

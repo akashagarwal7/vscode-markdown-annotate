@@ -997,3 +997,80 @@ html::-webkit-scrollbar {
   color: var(--ma-muted);
   font-size: 11px;
 }
+
+/* ─── Margin notes ───────────────────────────────────────────────────────── */
+
+/* With room, the text column and the notes margin are centred together. */
+body[data-margin] .markdown-body {
+  --ma-side: max(0px, calc((100% - 880px - var(--ma-margin-w) - 40px) / 2));
+  margin-left: var(--ma-side);
+  margin-right: calc(var(--ma-side) + var(--ma-margin-w) + 40px);
+}
+
+.ma-margin {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+}
+
+.ma-margin[hidden] {
+  display: none;
+}
+
+.ma-card {
+  --hl: #fde047;
+  position: absolute;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  padding: 6px 8px 6px 10px;
+  font-family: var(--vscode-font-family);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--ma-border);
+  border-left: 3px solid var(--hl);
+  border-radius: var(--ma-radius);
+  cursor: pointer;
+  transition: top 0.15s ease-out, box-shadow 0.15s;
+}
+
+.ma-card:hover,
+.ma-card.ma-hover,
+.ma-card.ma-active {
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.2));
+}
+
+.ma-card.ma-active,
+.ma-card:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.ma-card-quote {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ma-muted);
+}
+
+.ma-card-note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ma-hl.ma-hl-hover {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ma-card {
+    transition: none;
+  }
+}
+
+.ma-popover.ma-at-card {
+  box-sizing: border-box;
+}
