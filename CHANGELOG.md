@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - When the preview is wide enough (820 px or more), notes show in a margin beside the text, each level with its highlight, like comments in a word processor. Click a note, or its highlight, to edit it, recolour or delete the highlight in the popover that opens over the note. Turn it off with the `markdownAnnotate.marginNotes` setting.
 
