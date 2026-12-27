@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Up to ten previews can be open at a time, instead of two. Opening one more closes the one you used least recently, a background tab if there is one.
+- **Duplicate Annotatable Preview** always opens another preview, and `Cmd+Alt+click` (`Ctrl+Alt+click`) on a link goes to a preview already showing that file or opens a new one, instead of changing the file in the other preview. They open as tabs in the pane beside.
+- Picking a highlight in the sidebar goes to it also when the file's preview is in a background tab.
+
 ## 0.12.0
 
 - When the preview is wide enough (820 px or more), notes show in a margin beside the text, each level with its highlight, like comments in a word processor. Click a note, or its highlight, to edit it, recolour or delete the highlight in the popover that opens over the note. Turn it off with the `markdownAnnotate.marginNotes` setting.

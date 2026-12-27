@@ -351,7 +351,7 @@
         "markdownAnnotate.scrollSync": {
           "type": "boolean",
           "default": true,
-          "description": "Whether a newly opened annotatable preview keeps itself and the Markdown editor scrolled to the same place, in both directions. Each preview can then turn this on or off with Sync scroll in its header. A second preview opened beside the first starts with it off."
+          "description": "Whether a newly opened annotatable preview keeps itself and the Markdown editor scrolled to the same place, in both directions. Each preview can then turn this on or off with Sync scroll in its header. A preview opened by Duplicate or from a link starts with it off."
         }
       }
     }
