@@ -10,8 +10,8 @@ import type { FromWebview, RenderMessage, ToWebview, WebviewState } from './prot
 
 export const VIEW_TYPE = 'markdownAnnotate.preview';
 
-/** Previews open at once: one to read in, and one beside it for links and duplicates. */
-const MAX_PREVIEWS = 2;
+/** Previews open at once; opening another closes the one least recently used. */
+const MAX_PREVIEWS = 10;
 
 /** Changes on every activation, i.e. after every install or reload. */
 const ASSET_VERSION = Date.now().toString(36);
@@ -27,7 +27,7 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
   /** Per file, until when editor scrolls are echoes of a preview's own and aren't sent back. */
   private readonly quietUntil = new Map<string, number>();
   private activePreview?: Preview;
-  /** Open previews, most recently focused first. */
+  /** Open previews, most recently opened or focused first. */
   private recent: Preview[] = [];
   private readonly activeEmitter = new vscode.EventEmitter<void>();
   private readonly git = new GitBase();
@@ -83,7 +83,7 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
     return this.activePreview;
   }
 
-  /** Open previews, most recently focused first. */
+  /** Open previews, most recently opened or focused first. */
   get all(): readonly Preview[] {
     return this.recent;
   }
@@ -94,31 +94,41 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
     return this.leads.get(key) ?? [...this.previews].find((p) => p.uri.toString() === key);
   }
 
-  /** Show the place `source` is scrolled to in the other preview. */
+  /** Open another preview beside `source`, at the place it is scrolled to. */
   duplicate(source: Preview): Promise<Preview> {
-    return this.showBeside(source, source.uri, source.topLine);
+    return this.createBeside(source, source.uri, source.topLine);
   }
 
   /**
-   * Show `uri` at `line` in the other preview, keeping the focus in `source`:
-   * the one beside it if there is one (switched to `uri` if it shows another
-   * file), else a new one.
+   * Show `uri` at `line` in another preview, keeping the focus in `source`:
+   * one that already shows the file if there is one, else a new one. One in
+   * the same pane moves beside, so that it doesn't cover `source`.
    */
   async showBeside(source: Preview, uri: vscode.Uri, line?: number): Promise<Preview> {
-    const other = this.recent.find((p) => p !== source);
+    const others = this.recent.filter((p) => p !== source && p.uri.toString() === uri.toString());
+    const inPane = (p: Preview) => p.panel.viewColumn === source.panel.viewColumn;
+    const other = others.find((p) => !inPane(p)) ?? others[0];
     if (!other) {
-      const diff = uri.toString() === source.uri.toString() ? source.showsDiff : undefined;
-      // It shows another place, so it doesn't follow the editor until asked to.
-      return this.create(uri, vscode.ViewColumn.Beside, true, { line, diff, scrollSync: false });
+      return this.createBeside(source, uri, line);
     }
-    if (other.uri.toString() !== uri.toString()) {
-      return this.replace(other, uri, true, { line, diff: other.showsDiff, scrollSync: other.syncsScroll });
-    }
-    other.panel.reveal(undefined, true);
-    if (line !== undefined) {
-      other.post({ type: 'goToLine', line });
-    }
+    const column = inPane(other) ? this.columnBeside(source) : undefined;
+    this.touch(other);
+    other.goTo(line === undefined ? undefined : { type: 'goToLine', line }, column);
     return other;
+  }
+
+  /** The pane of another visible preview, so that panes don't pile up, else one to the side. */
+  private columnBeside(source: Preview): vscode.ViewColumn {
+    const pane = this.recent.find((p) => p.panel.visible && p.panel.viewColumn !== source.panel.viewColumn);
+    return pane?.panel.viewColumn ?? vscode.ViewColumn.Beside;
+  }
+
+  private createBeside(source: Preview, uri: vscode.Uri, line?: number): Promise<Preview> {
+    // The one just used, so not closed to make room.
+    this.touch(source);
+    const diff = uri.toString() === source.uri.toString() ? source.showsDiff : undefined;
+    // It shows another place, so it doesn't follow the editor until asked to.
+    return this.create(uri, this.columnBeside(source), true, { line, diff, scrollSync: false });
   }
 
   private async create(
@@ -127,15 +137,22 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
     preserveFocus: boolean,
     start?: Partial<WebviewState>,
   ): Promise<Preview> {
+    const old = this.recent.length >= MAX_PREVIEWS ? this.leastRecent() : undefined;
     const panel = vscode.window.createWebviewPanel(VIEW_TYPE, '', { viewColumn: column, preserveFocus }, this.webviewOptions(uri));
-    return this.attach(panel, uri, start);
+    const preview = await this.attach(panel, uri, start);
+    // Closed only now: closing the last tab of a pane renumbers the others.
+    old?.panel.dispose();
+    return preview;
   }
 
-  /** Swap a preview for one of another file, in the same place. */
-  private replace(old: Preview, uri: vscode.Uri, preserveFocus: boolean, start?: Partial<WebviewState>): Promise<Preview> {
-    const column = old.panel.viewColumn ?? vscode.ViewColumn.Beside;
-    old.panel.dispose();
-    return this.create(uri, column, preserveFocus, start);
+  /** The preview to close to make room: one in a background tab, if any, and never the one just used. */
+  private leastRecent(): Preview {
+    const oldestFirst = this.recent.slice(1).reverse();
+    return oldestFirst.find((p) => !p.panel.visible) ?? oldestFirst[0];
+  }
+
+  private touch(preview: Preview): void {
+    this.recent = [preview, ...this.recent.filter((p) => p !== preview)];
   }
 
   /** A preview was scrolled by the user: it leads from now on, and the editor follows it. */
@@ -154,12 +171,11 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
   async open(uri: vscode.Uri, column: vscode.ViewColumn, preserveFocus = false): Promise<Preview> {
     const existing = this.get(uri);
     if (existing) {
+      this.touch(existing);
       existing.panel.reveal(column, preserveFocus);
       return existing;
     }
-    // At the limit, the preview least recently looked at shows this file instead.
-    const oldest = this.recent.length >= MAX_PREVIEWS ? this.recent[this.recent.length - 1] : undefined;
-    return oldest ? this.replace(oldest, uri, preserveFocus) : this.create(uri, column, preserveFocus);
+    return this.create(uri, column, preserveFocus);
   }
 
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: WebviewState | undefined): Promise<void> {
@@ -187,7 +203,7 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
       openBeside: (target, at) => this.showBeside(preview, target, at),
     });
     this.previews.add(preview);
-    this.recent.push(preview);
+    this.touch(preview);
     panel.onDidDispose(() => {
       this.previews.delete(preview);
       this.recent = this.recent.filter((p) => p !== preview);
@@ -217,7 +233,7 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
   private setActive(preview: Preview | undefined): void {
     this.activePreview = preview;
     if (preview) {
-      this.recent = [preview, ...this.recent.filter((p) => p !== preview)];
+      this.touch(preview);
     }
     void vscode.commands.executeCommand('setContext', 'markdownAnnotate.previewFocus', !!preview);
     this.activeEmitter.fire();
@@ -235,6 +251,10 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
 export class Preview {
   private timer?: ReturnType<typeof setTimeout>;
   private ready = false;
+  /** Whether the page has loaded and rendered since the preview was last shown. */
+  private loaded = false;
+  /** Where to go once the page has loaded. */
+  private pending?: ToWebview;
   /** Whether the webview shows the diff against HEAD. */
   private diff = false;
   /** Whether this preview and the editor scroll together. */
@@ -271,6 +291,11 @@ export class Preview {
     this.history = new EditHistory(service.store);
     panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'preview-icon.svg');
     panel.webview.onDidReceiveMessage((m: FromWebview) => void this.handle(m));
+    panel.onDidChangeViewState(() => {
+      if (!panel.visible) {
+        this.loaded = false;
+      }
+    });
   }
 
   async init(): Promise<void> {
@@ -284,14 +309,33 @@ export class Preview {
     }
   }
 
+  /**
+   * Bring the preview up, without the focus, and go to a place in it. The page
+   * of a background tab is gone until it is shown again, and messages to it
+   * are dropped, so then the place is kept until it has loaded.
+   */
+  goTo(place?: ToWebview, column?: vscode.ViewColumn): void {
+    const live = this.loaded && this.panel.visible;
+    this.panel.reveal(column, true);
+    if (place && live) {
+      this.post(place);
+    } else if (place) {
+      this.pending = place;
+    }
+  }
+
   focusHighlight(id: string): void {
-    this.panel.reveal(undefined, true);
-    this.post({ type: 'focusHighlight', id });
+    this.goTo({ type: 'focusHighlight', id });
   }
 
   scheduleRender(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.render(), 150);
+    this.timer = setTimeout(() => {
+      // A background tab's page is reloaded, and rendered, when it is shown.
+      if (this.panel.visible) {
+        void this.render();
+      }
+    }, 150);
   }
 
   baseChanged(): void {
@@ -377,6 +421,11 @@ export class Preview {
         this.sync = message.scrollSync ?? scrollSync();
         await this.render();
         this.postHistory();
+        this.loaded = this.panel.visible;
+        if (this.loaded && this.pending) {
+          this.post(this.pending);
+          this.pending = undefined;
+        }
         return;
       case 'setDiff':
         this.diff = message.value;

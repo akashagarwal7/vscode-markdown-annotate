@@ -1,7 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import type { HighlightService } from '../../../src/highlights';
-import type { PreviewManager } from '../../../src/preview';
+import type { Preview, PreviewManager } from '../../../src/preview';
 
 suite('Markdown Annotate', () => {
   let api: { service: HighlightService; previews: PreviewManager };
@@ -21,33 +21,156 @@ suite('Markdown Annotate', () => {
     assert.ok(api.previews.get(doc.uri));
   });
 
-  test('duplicates into a second preview, and no further', async () => {
+  /** Write `count` small files next to the fixture. */
+  async function writeFiles(count: number): Promise<vscode.Uri[]> {
+    const uris = Array.from({ length: count }, (_, i) => vscode.Uri.joinPath(doc.uri, '..', `other-${i}.md`));
+    for (const uri of uris) {
+      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode('# Other\n\nText\n'));
+    }
+    return uris;
+  }
+
+  /** Close every preview but `keep`, and delete `files`. */
+  async function cleanUp(keep: Preview, files: vscode.Uri[] = []): Promise<void> {
+    for (const p of [...api.previews.all]) {
+      if (p !== keep) {
+        p.panel.dispose();
+      }
+    }
+    assert.deepStrictEqual(api.previews.all, [keep]);
+    for (const uri of files) {
+      await vscode.workspace.fs.delete(uri);
+    }
+  }
+
+  async function until(condition: () => boolean, what: string): Promise<void> {
+    for (let i = 0; i < 100; i++) {
+      if (condition()) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.fail(`timed out waiting until ${what}`);
+  }
+
+  test('every duplicate is another preview', async () => {
     const first = api.previews.get(doc.uri)!;
-    const copy = await api.previews.duplicate(first);
-    assert.notStrictEqual(copy, first);
-    assert.strictEqual(copy.uri.toString(), doc.uri.toString());
-    // Sync scroll is per preview, and the second one starts without it.
+    const copies = [await api.previews.duplicate(first), await api.previews.duplicate(first)];
+    assert.strictEqual(new Set([first, ...copies]).size, 3);
+    assert.strictEqual(api.previews.all.length, 3);
+    // Sync scroll is per preview, and copies start without it.
     assert.strictEqual(first.syncsScroll, true);
-    assert.strictEqual(copy.syncsScroll, false);
-    // From either preview, the other one is reused.
-    assert.strictEqual(await api.previews.duplicate(first), copy);
-    assert.strictEqual(await api.previews.duplicate(copy), first);
-    assert.strictEqual(api.previews.all.length, 2);
-    copy.panel.dispose();
-    assert.deepStrictEqual(api.previews.all, [first]);
+    for (const copy of copies) {
+      assert.strictEqual(copy.uri.toString(), doc.uri.toString());
+      assert.strictEqual(copy.syncsScroll, false);
+    }
+    await cleanUp(first);
   });
 
-  test('a link to another file replaces the other preview', async () => {
+  test('a link to another file opens a preview of it, or goes to the one open', async () => {
     const first = api.previews.get(doc.uri)!;
     const copy = await api.previews.duplicate(first);
-    const other = vscode.Uri.joinPath(doc.uri, '..', 'other.md');
-    await vscode.workspace.fs.writeFile(other, new TextEncoder().encode('# Other\n'));
-    const shown = await api.previews.showBeside(first, other);
-    assert.strictEqual(shown.uri.toString(), other.toString());
-    assert.strictEqual(api.previews.all.length, 2);
-    assert.ok(!api.previews.all.includes(copy));
-    shown.panel.dispose();
-    await vscode.workspace.fs.delete(other);
+    const files = await writeFiles(1);
+    const shown = await api.previews.showBeside(first, files[0]);
+    assert.strictEqual(shown.uri.toString(), files[0].toString());
+    assert.strictEqual(api.previews.all.length, 3);
+    assert.ok(api.previews.all.includes(copy));
+    assert.strictEqual(await api.previews.showBeside(first, files[0], 2), shown);
+    assert.strictEqual(api.previews.all.length, 3);
+    await cleanUp(first, files);
+  });
+
+  test('ten previews stay open, and an eleventh closes the least recently used', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(11);
+    const opened: Preview[] = [];
+    for (const uri of files.slice(0, 9)) {
+      opened.push(await api.previews.open(uri, first.panel.viewColumn!, true));
+    }
+    assert.strictEqual(api.previews.all.length, 10);
+    assert.ok([first, ...opened].every((p) => api.previews.all.includes(p)));
+
+    await until(() => opened.slice(0, 8).every((p) => !p.panel.visible), 'the earlier tabs are in the background');
+
+    // `first` is the oldest, but in use here, so the next oldest goes.
+    const tenth = await api.previews.showBeside(first, files[9]);
+    assert.strictEqual(api.previews.all.length, 10);
+    assert.ok(api.previews.all.includes(first));
+    assert.ok(!api.previews.all.includes(opened[0]));
+
+    const eleventh = await api.previews.open(files[10], first.panel.viewColumn!, true);
+    assert.strictEqual(api.previews.all.length, 10);
+    assert.ok(!api.previews.all.includes(opened[1]));
+    for (const p of [first, ...opened.slice(2), tenth, eleventh]) {
+      assert.ok(api.previews.all.includes(p));
+    }
+    await cleanUp(first, files);
+  });
+
+  test('a jump in a background tab waits until its page has loaded', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(2);
+    const column = first.panel.viewColumn!;
+    const target = await api.previews.open(files[0], column, true);
+    const posted: string[] = [];
+    const post = target.post.bind(target);
+    target.post = (message) => {
+      posted.push(message.type);
+      post(message);
+    };
+    await until(() => posted.includes('render'), 'the preview has rendered');
+    await api.previews.open(files[1], column, true);
+    await until(() => !target.panel.visible, 'the preview is in the background');
+
+    posted.length = 0;
+    await api.previews.showBeside(first, files[0], 2);
+    assert.ok(!posted.includes('goToLine'));
+    await until(() => posted.includes('goToLine'), 'the jump is sent');
+    assert.ok(posted.indexOf('render') >= 0 && posted.indexOf('render') < posted.indexOf('goToLine'));
+    await cleanUp(first, files);
+  });
+
+  test('a jump while the page is still loading replaces the one before it', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(2);
+    const column = first.panel.viewColumn!;
+    const target = await api.previews.open(files[0], column, true);
+    const posted: string[] = [];
+    const post = target.post.bind(target);
+    target.post = (message) => {
+      posted.push(message.type === 'goToLine' ? `goToLine ${message.line}` : message.type);
+      post(message);
+    };
+    await until(() => posted.includes('render'), 'the preview has rendered');
+    await api.previews.open(files[1], column, true);
+    await until(() => !target.panel.visible, 'the preview is in the background');
+
+    posted.length = 0;
+    // Shown again, but its page hasn't loaded yet.
+    const shown = target.panel.onDidChangeViewState(() => {
+      if (target.panel.visible) {
+        shown.dispose();
+        target.goTo({ type: 'goToLine', line: 2 });
+      }
+    });
+    target.goTo({ type: 'goToLine', line: 1 });
+    await until(() => posted.includes('history') && posted.includes('goToLine 2'), 'the jump is sent');
+    assert.ok(posted.indexOf('render') >= 0 && posted.indexOf('render') < posted.indexOf('goToLine 2'), posted.join());
+    assert.ok(!posted.includes('goToLine 1'), posted.join());
+    await cleanUp(first, files);
+  });
+
+  test('a link to a file open in the same pane shows it beside', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(1);
+    const other = await api.previews.open(files[0], first.panel.viewColumn!, true);
+    first.panel.reveal();
+    await until(() => first.panel.visible && !other.panel.visible, 'the other preview is in the background');
+    assert.strictEqual(await api.previews.showBeside(first, files[0]), other);
+    await until(() => other.panel.visible, 'the other preview is shown');
+    assert.ok(first.panel.visible);
+    assert.notStrictEqual(other.panel.viewColumn, first.panel.viewColumn);
+    await cleanUp(first, files);
   });
 
   test('stores a highlight without touching the file', async () => {
