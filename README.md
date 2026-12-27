@@ -51,7 +51,7 @@ Up to ten previews, of the same file or different ones, are open at a time. Open
 
 Hovering a link to a heading, a line or another Markdown file shows where it points in a card, like the editor's hovers: the heading's section, or the start of the file. Click the card's title to follow the link. The card shows the linked file's highlights, and you can highlight, recolour, add notes and delete in it as in the preview; changes go to the linked file. The card stays open while you select text in it or edit one of its highlights.
 
-`Cmd+Alt+click` (`Ctrl+Alt+click` on Windows and Linux) on a link opens it in another preview, as the chord opens to the side in the editor. If another preview already shows the file, that one goes to the heading the link points to; otherwise a new one opens there, as a tab in the pane beside. The focus stays where you clicked. Links to other kinds of file open in an editor beside the preview.
+`Cmd+Alt+click` (`Ctrl+Alt+click` on Windows and Linux) on a link opens it in another preview, as the chord opens to the side in the editor. If another preview already shows the file, that one goes to the heading the link points to, moving to the pane beside if it is a tab in the same pane; otherwise a new one opens there, as a tab in the pane beside. The focus stays where you clicked. Links to other kinds of file open in an editor beside the preview.
 
 The **☰** button at the top left of the preview lists the document's headings, with the section you're reading marked. Click one, or move with the arrow keys and press Enter, to go there; Back returns.
 

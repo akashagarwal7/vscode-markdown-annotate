@@ -130,6 +130,49 @@ suite('Markdown Annotate', () => {
     await cleanUp(first, files);
   });
 
+  test('a jump while the page is still loading replaces the one before it', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(2);
+    const column = first.panel.viewColumn!;
+    const target = await api.previews.open(files[0], column, true);
+    const posted: string[] = [];
+    const post = target.post.bind(target);
+    target.post = (message) => {
+      posted.push(message.type === 'goToLine' ? `goToLine ${message.line}` : message.type);
+      post(message);
+    };
+    await until(() => posted.includes('render'), 'the preview has rendered');
+    await api.previews.open(files[1], column, true);
+    await until(() => !target.panel.visible, 'the preview is in the background');
+
+    posted.length = 0;
+    // Shown again, but its page hasn't loaded yet.
+    const shown = target.panel.onDidChangeViewState(() => {
+      if (target.panel.visible) {
+        shown.dispose();
+        target.goTo({ type: 'goToLine', line: 2 });
+      }
+    });
+    target.goTo({ type: 'goToLine', line: 1 });
+    await until(() => posted.includes('history') && posted.includes('goToLine 2'), 'the jump is sent');
+    assert.ok(posted.indexOf('render') >= 0 && posted.indexOf('render') < posted.indexOf('goToLine 2'), posted.join());
+    assert.ok(!posted.includes('goToLine 1'), posted.join());
+    await cleanUp(first, files);
+  });
+
+  test('a link to a file open in the same pane shows it beside', async () => {
+    const first = api.previews.get(doc.uri)!;
+    const files = await writeFiles(1);
+    const other = await api.previews.open(files[0], first.panel.viewColumn!, true);
+    first.panel.reveal();
+    await until(() => first.panel.visible && !other.panel.visible, 'the other preview is in the background');
+    assert.strictEqual(await api.previews.showBeside(first, files[0]), other);
+    await until(() => other.panel.visible, 'the other preview is shown');
+    assert.ok(first.panel.visible);
+    assert.notStrictEqual(other.panel.viewColumn, first.panel.viewColumn);
+    await cleanUp(first, files);
+  });
+
   test('stores a highlight without touching the file', async () => {
     const before = doc.getText();
     await api.service.create(doc, { exact: 'brown fox jumps over the lazy', prefix: 'The quick ', suffix: ' dog' }, 2, 'green');

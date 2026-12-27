@@ -101,26 +101,34 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
 
   /**
    * Show `uri` at `line` in another preview, keeping the focus in `source`:
-   * one that already shows the file if there is one, else a new one.
+   * one that already shows the file if there is one, else a new one. One in
+   * the same pane moves beside, so that it doesn't cover `source`.
    */
   async showBeside(source: Preview, uri: vscode.Uri, line?: number): Promise<Preview> {
-    const other = this.recent.find((p) => p !== source && p.uri.toString() === uri.toString());
+    const others = this.recent.filter((p) => p !== source && p.uri.toString() === uri.toString());
+    const inPane = (p: Preview) => p.panel.viewColumn === source.panel.viewColumn;
+    const other = others.find((p) => !inPane(p)) ?? others[0];
     if (!other) {
       return this.createBeside(source, uri, line);
     }
+    const column = inPane(other) ? this.columnBeside(source) : undefined;
     this.touch(other);
-    other.goTo(line === undefined ? undefined : { type: 'goToLine', line });
+    other.goTo(line === undefined ? undefined : { type: 'goToLine', line }, column);
     return other;
   }
 
-  /** A new preview in the pane of another visible one, so that panes don't pile up, else in a pane to the side. */
+  /** The pane of another visible preview, so that panes don't pile up, else one to the side. */
+  private columnBeside(source: Preview): vscode.ViewColumn {
+    const pane = this.recent.find((p) => p.panel.visible && p.panel.viewColumn !== source.panel.viewColumn);
+    return pane?.panel.viewColumn ?? vscode.ViewColumn.Beside;
+  }
+
   private createBeside(source: Preview, uri: vscode.Uri, line?: number): Promise<Preview> {
     // The one just used, so not closed to make room.
     this.touch(source);
-    const pane = this.recent.find((p) => p.panel.visible && p.panel.viewColumn !== source.panel.viewColumn);
     const diff = uri.toString() === source.uri.toString() ? source.showsDiff : undefined;
     // It shows another place, so it doesn't follow the editor until asked to.
-    return this.create(uri, pane?.panel.viewColumn ?? vscode.ViewColumn.Beside, true, { line, diff, scrollSync: false });
+    return this.create(uri, this.columnBeside(source), true, { line, diff, scrollSync: false });
   }
 
   private async create(
@@ -243,6 +251,8 @@ export class PreviewManager implements vscode.WebviewPanelSerializer, vscode.Dis
 export class Preview {
   private timer?: ReturnType<typeof setTimeout>;
   private ready = false;
+  /** Whether the page has loaded and rendered since the preview was last shown. */
+  private loaded = false;
   /** Where to go once the page has loaded. */
   private pending?: ToWebview;
   /** Whether the webview shows the diff against HEAD. */
@@ -281,6 +291,11 @@ export class Preview {
     this.history = new EditHistory(service.store);
     panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'preview-icon.svg');
     panel.webview.onDidReceiveMessage((m: FromWebview) => void this.handle(m));
+    panel.onDidChangeViewState(() => {
+      if (!panel.visible) {
+        this.loaded = false;
+      }
+    });
   }
 
   async init(): Promise<void> {
@@ -299,9 +314,9 @@ export class Preview {
    * of a background tab is gone until it is shown again, and messages to it
    * are dropped, so then the place is kept until it has loaded.
    */
-  goTo(place?: ToWebview): void {
-    const live = this.ready && this.panel.visible;
-    this.panel.reveal(undefined, true);
+  goTo(place?: ToWebview, column?: vscode.ViewColumn): void {
+    const live = this.loaded && this.panel.visible;
+    this.panel.reveal(column, true);
     if (place && live) {
       this.post(place);
     } else if (place) {
@@ -406,7 +421,8 @@ export class Preview {
         this.sync = message.scrollSync ?? scrollSync();
         await this.render();
         this.postHistory();
-        if (this.pending) {
+        this.loaded = this.panel.visible;
+        if (this.loaded && this.pending) {
           this.post(this.pending);
           this.pending = undefined;
         }
